@@ -14,10 +14,8 @@ import { Avatar, EmptyState, Skeleton, Spinner } from "@/components/ui/Visuals";
 
 const examples = [
   { name: "Vercel", url: "https://job-boards.greenhouse.io/vercel" },
-  { name: "Linear", url: "https://jobs.ashbyhq.com/linear" },
   { name: "Figma", url: "https://boards.greenhouse.io/figma" },
-  { name: "Notion", url: "https://jobs.ashbyhq.com/notion" },
-  { name: "Hugging Face", url: "https://apply.workable.com/huggingface" },
+  { name: "Stripe", url: "https://boards.greenhouse.io/stripe" },
 ];
 
 export default function CompaniesPage() {

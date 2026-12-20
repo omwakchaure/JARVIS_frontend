@@ -400,6 +400,8 @@ kbd {
   background: var(--surface-2); color: var(--text-2); display: grid; gap: 2px; min-width: 0;
   transition: border-color .15s, background .15s, transform .15s var(--ease), box-shadow .15s;
 }
+.source { grid-template-columns: minmax(0, 1fr); align-content: start; overflow: hidden; }
+.source .badge { flex: none; }
 .source:hover { border-color: var(--border-strong); transform: translateY(-1px); }
 .source.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); box-shadow: 0 0 0 3px rgba(124, 156, 255, .12); }
 .source.on svg { color: var(--accent); }

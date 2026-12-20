@@ -1,0 +1,84 @@
+{
+  "info": {
+    "name": "JSearch API - OpenWeb Ninja",
+    "description": "Direct API smoke tests for OpenWeb Ninja JSearch. Set jsearch_api_key in a private Postman environment; never export the real key.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://api.openwebninja.com/jsearch" },
+    { "key": "jsearch_api_key", "value": "" },
+    { "key": "query", "value": "software developer jobs in Bengaluru" },
+    { "key": "country", "value": "in" }
+  ],
+  "item": [
+    {
+      "name": "Search jobs (search-v2)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "x-api-key", "value": "{{jsearch_api_key}}", "type": "text" },
+          { "key": "Accept", "value": "application/json", "type": "text" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/search-v2?query={{query}}&country={{country}}&num_pages=1",
+          "host": ["{{base_url}}"],
+          "path": ["search-v2"],
+          "query": [
+            { "key": "query", "value": "{{query}}" },
+            { "key": "country", "value": "{{country}}" },
+            { "key": "num_pages", "value": "1" }
+          ]
+        },
+        "description": "First page of job results. Expect HTTP 200, status OK, data.jobs array, and data.cursor (possibly null)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('JSON response', function () { pm.response.to.be.json; });",
+              "pm.test('JSearch success envelope', function () { const body = pm.response.json(); pm.expect(body.status).to.eql('OK'); pm.expect(body.data).to.be.an('object'); pm.expect(body.data.jobs).to.be.an('array'); });",
+              "const body = pm.response.json();",
+              "if (body.data && body.data.cursor) pm.collectionVariables.set('cursor', body.data.cursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Next page (cursor)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "x-api-key", "value": "{{jsearch_api_key}}", "type": "text" },
+          { "key": "Accept", "value": "application/json", "type": "text" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/search-v2?query={{query}}&country={{country}}&cursor={{cursor}}",
+          "host": ["{{base_url}}"],
+          "path": ["search-v2"],
+          "query": [
+            { "key": "query", "value": "{{query}}" },
+            { "key": "country", "value": "{{country}}" },
+            { "key": "cursor", "value": "{{cursor}}" }
+          ]
+        },
+        "description": "Run the first request to save its cursor before running this request."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Page has jobs array', function () { const body = pm.response.json(); pm.expect(body.data.jobs).to.be.an('array'); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

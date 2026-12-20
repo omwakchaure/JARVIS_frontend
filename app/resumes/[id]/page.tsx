@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError, type Job, type Match, type RankedJob, type Resume, type ResumeType } from "@/lib/api";
-import { formatBytes, resumeTypeLabel, scoreTone, timeAgo } from "@/lib/format";
+import { formatBytes, hiddenReasonLabel, resumeTypeLabel, scoreTone, timeAgo } from "@/lib/format";
 import { useAsync } from "@/lib/hooks";
 import { Icon } from "@/components/ui/Icon";
 import { Markdown } from "@/components/ui/Markdown";
@@ -110,37 +110,87 @@ export default function ResumeDetail() {
 
 function BestFit({ resumeId }: { resumeId: number }) {
   const toast = useToast();
-  const { data, loading, error, setData } = useAsync(() => api.resumeMatches(resumeId, 30).then((r) => r.data), [resumeId]);
+  const [strict, setStrict] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const { data: res, loading, error, setData, reload } = useAsync(() => api.resumeMatches(resumeId, 50, strict), [resumeId, strict]);
+  const list = res?.data ?? [];
+  const hidden = Object.entries(res?.summary.hidden ?? {}).sort((a, b) => b[1] - a[1]);
+
   async function track(j: RankedJob) {
     try {
       await api.createApplication({ job_id: j.id, resume_id: resumeId, status: "saved" });
-      setData((list) => list?.map((x) => (x.id === j.id ? { ...x, has_application: true } : x)) ?? null);
+      setData((r) => (r ? { ...r, data: r.data.map((x) => (x.id === j.id ? { ...x, has_application: true } : x)) } : r));
       toast.success("Added to your tracker", `${j.title} · ${j.company_name}`);
     } catch (e) { toast.error("Couldn't track", errMsg(e)); }
   }
-  if (loading) return <SkeletonList rows={5} />;
-  if (error) return <div className="alert bad"><Icon name="alert" />{error.message}</div>;
-  if (!data?.length) return <div className="card"><EmptyState icon="radar" title="No jobs to rank yet" action={<Link className="btn primary" href="/search">Find jobs</Link>}>Search free job APIs (or add companies to watch), and JARVIS will rank every role for this resume.</EmptyState></div>;
+  async function findJobs() {
+    setFinding(true);
+    try {
+      const { data } = await api.findJobsForResume(resumeId);
+      const failed = Object.keys(data.problems);
+      toast.success(`${data.new_jobs} new Indian jobs checked`, `Searched: ${data.queries.join(", ")}${failed.length ? `. No answer from ${failed.join(", ")}` : ""}`);
+      await reload(true);
+    } catch (e) { toast.error("Search failed", errMsg(e)); }
+    setFinding(false);
+  }
+
+  const findButton = (
+    <button className="btn primary" onClick={findJobs} disabled={finding}>
+      {finding ? <Spinner /> : <Icon name="radar" size={15} />} {finding ? "Searching, about a minute…" : "Find jobs for this resume"}
+    </button>
+  );
   return (
-    <div className="list stagger">
-      {data.map((j, i) => (
-        <div key={j.id} className="list-item" style={{ alignItems: "flex-start" }}>
-          <div className="mono faint" style={{ width: 22, paddingTop: 10 }}>{i + 1}</div>
-          <Avatar name={j.company_name} />
-          <div className="grow" style={{ minWidth: 0 }}>
-            <Link href={`/jobs?open=${j.id}`} className="item-title">{j.title}</Link>
-            <div className="item-meta"><span>{j.company_name}</span>{j.location && <span><Icon name="mapPin" size={12} /> {j.location}</span>}</div>
-            <div className="chips mt-s">
-              {j.matched_skills.map((s) => <span key={s} className="chip good">{s}</span>)}
-              {j.missing_skills.slice(0, 5).map((s) => <span key={s} className="chip bad">{s}</span>)}
-            </div>
-          </div>
-          <div className="stack" style={{ gap: 8, justifyItems: "end" }}>
-            <span className={`badge ${scoreTone(j.score)}`}>{j.score}%</span>
-            {j.has_application ? <span className="badge good"><Icon name="check" size={12} /> Tracked</span> : <button className="btn sm" onClick={() => track(j)}><Icon name="plus" size={14} /> Track</button>}
-          </div>
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="row between">
+        <div className="small muted">
+          {res ? <><b>{list.length}</b> Indian job{list.length === 1 ? "" : "s"} that fit, from {res.summary.considered} checked</> : "Indian jobs that fit your skills and experience"}
+          {hidden.length > 0 && <div className="tiny faint">Hidden: {hidden.map(([k, n]) => `${n} ${hiddenReasonLabel[k] ?? k}`).join(" · ")}</div>}
         </div>
-      ))}
+        <div className="row">
+          <label className="switch" title="Only jobs that state a 4+ LPA salary, 1 year or less of experience and a contact email. Few public listings do.">
+            <input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} /> Confirmed details only
+          </label>
+          {findButton}
+        </div>
+      </div>
+      {loading ? <SkeletonList rows={5} /> :
+        error ? <div className="alert bad"><Icon name="alert" />{error.message}</div> :
+        !list.length ? (
+          <div className="card"><EmptyState icon="radar" title={strict ? "No job confirms every detail" : "No good fits yet"}>
+            {strict ? "Most listings leave out the salary or email. Turn off “Confirmed details only” to see jobs where those are unknown."
+              : "Press “Find jobs for this resume” and JARVIS will search India for your role and strongest skills."}
+          </EmptyState></div>
+        ) : (
+          <div className="list stagger">
+            {list.map((j, i) => (
+              <div key={j.id} className="list-item" style={{ alignItems: "flex-start" }}>
+                <div className="mono faint" style={{ width: 22, paddingTop: 10 }}>{i + 1}</div>
+                <Avatar name={j.company_name} />
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <Link href={`/jobs?open=${j.id}`} className="item-title">{j.title}</Link>
+                  <div className="item-meta">
+                    <span>{j.company_name}</span>
+                    {j.location && <span><Icon name="mapPin" size={12} /> {j.location}</span>}
+                    {j.salary && <span className="salary">{j.salary}</span>}
+                    <span><Icon name="clock" size={12} /> {timeAgo(j.posted_at ?? j.created_at)}</span>
+                  </div>
+                  <div className="chips mt-s">
+                    {j.matched_skills.map((s) => <span key={s} className="chip good">{s}</span>)}
+                    {j.missing_skills.slice(0, 4).map((s) => <span key={s} className="chip bad" title="Not on your resume">{s}</span>)}
+                  </div>
+                  <div className="tiny faint mt-s">
+                    {j.reasons.length > 0 && <span>✓ {j.reasons.join(" · ")}</span>}
+                    {j.concerns.length > 0 && <span style={{ color: "var(--warn)" }}>{j.reasons.length > 0 ? " · " : ""}Check: {j.concerns.join(" · ")}</span>}
+                  </div>
+                </div>
+                <div className="stack" style={{ gap: 8, justifyItems: "end" }}>
+                  <span className={`badge ${scoreTone(j.score)}`} title={j.verdict}>{j.score}% · {j.verdict}</span>
+                  {j.has_application ? <span className="badge good"><Icon name="check" size={12} /> Tracked</span> : <button className="btn sm" onClick={() => track(j)}><Icon name="plus" size={14} /> Track</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
     </div>
   );
 }

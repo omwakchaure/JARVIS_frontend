@@ -134,13 +134,7 @@ export default function Settings() {
         <div className="card-head"><div><h2>Company job boards</h2><div className="card-sub">Public, key-free APIs. Paste a company&apos;s careers URL in the format below.</div></div></div>
         <div className="grid grid-2" style={{ gap: 10 }}>
           {[
-            ["Greenhouse", "boards.greenhouse.io/<company>  or  job-boards.greenhouse.io/<company>"],
-            ["Lever", "jobs.lever.co/<company>"],
-            ["Ashby", "jobs.ashbyhq.com/<company>"],
-            ["SmartRecruiters", "careers.smartrecruiters.com/<company>"],
-            ["Workable", "apply.workable.com/<company>"],
-            ["Recruitee", "<company>.recruitee.com"],
-            ["Breezy HR", "<company>.breezy.hr"],
+            ["Greenhouse", "boards.greenhouse.io/<board token>  or  job-boards.greenhouse.io/<board token>"],
           ].map(([n, u]) => (
             <div key={n} className="list-item"><Icon name="link" size={16} /><div><b className="small">{n}</b><div className="tiny faint mono">{u}</div></div></div>
           ))}

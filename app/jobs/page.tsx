@@ -45,6 +45,12 @@ function Jobs() {
 
   useHotkey("/", () => search.current?.focus());
   useEffect(() => {
+    if (rankBy === "" && resumes.data?.length) {
+      const preferred = resumes.data.find((r) => r.is_active) ?? resumes.data[0];
+      setRankBy(preferred.id);
+    }
+  }, [rankBy, resumes.data, setRankBy]);
+  useEffect(() => {
     const open = params.get("open");
     if (open) setOpenId(Number(open));
     if (params.get("new")) setAdding(true);
@@ -56,7 +62,7 @@ function Jobs() {
     setLoading(true); setError("");
     try {
       if (rankBy) {
-        const { data } = await api.resumeMatches(rankBy, 100);
+        const { data } = await api.resumeMatches(rankBy, 1000);
         const filtered = data.filter((j) =>
           (!debouncedQ || `${j.title} ${j.company_name} ${j.location}`.toLowerCase().includes(debouncedQ.toLowerCase())) &&
           (!remote || j.is_remote || j.location.toLowerCase().includes("remote")) &&
@@ -65,7 +71,15 @@ function Jobs() {
           (status === "all" || (status ? j.status === status : !["ignored", "archived"].includes(j.status))));
         setJobs(filtered); setTotal(filtered.length);
       } else {
-        const res = await api.jobs({ q: debouncedQ, status, source, remote: remote ? 1 : undefined, limit: PAGE, offset });
+        const res = await api.jobs({
+          q: debouncedQ,
+          status: status || undefined,
+          remote: remote ? 1 : undefined,
+          source: source || undefined,
+          india: 1,
+          limit: PAGE,
+          offset,
+        });
         setJobs((prev) => (offset ? [...prev, ...res.data] : res.data)); setTotal(res.total);
       }
     } catch (e) { setError(errMsg(e)); }
@@ -90,7 +104,7 @@ function Jobs() {
   return (
     <div className="stack" style={{ gap: 18 }}>
       <PageHeader eyebrow="Workspace" title="Discover jobs"
-        subtitle="Every role from your job searches and watched companies — plus anything you add by hand. Rank them against a resume to see your best fits first."
+        subtitle="Indian jobs from your searches and watched companies, ranked by how well they fit the selected resume. Senior roles, other countries and salaries under 4 LPA are hidden."
         actions={<div className="row"><Link className="btn" href="/search"><Icon name="radar" size={16} /> Find more jobs</Link><button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} /> Add job</button></div>} />
 
       <section className="card" style={{ padding: 14 }}>
@@ -100,9 +114,9 @@ function Jobs() {
             <input ref={search} className="input" placeholder="Search title, company or location" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search jobs" />
             <kbd>/</kbd>
           </div>
-          <select className="select" style={{ width: "auto", minWidth: 210 }} value={rankBy} onChange={(e) => setRankBy(e.target.value ? Number(e.target.value) : "")} aria-label="Rank by resume">
-            <option value="">Sort: newest first</option>
-            {resumes.data?.map((r) => <option key={r.id} value={r.id}>🎯 Rank by fit: {r.name}</option>)}
+          <select className="select" style={{ width: "auto", minWidth: 210 }} value={rankBy} onChange={(e) => setRankBy(e.target.value ? Number(e.target.value) : "")} aria-label="Filter by eligible resume">
+            <option value="" disabled>Upload and select a resume first</option>
+            {resumes.data?.map((r) => <option key={r.id} value={r.id}>🎯 Best fit: {r.name}</option>)}
           </select>
           <select className="select" style={{ width: "auto", minWidth: 170 }} value={source} onChange={(e) => setSource(e.target.value)} aria-label="Filter by source">
             <option value="">All sources</option>
@@ -230,6 +244,7 @@ function JobDrawer({ id, resumeId, onClose, onChange, onDeleted }: {
             {job.source_url && <a className="btn" href={job.source_url} target="_blank" rel="noreferrer"><Icon name="external" size={15} /> Open on {jobSource(job) === "Added by you" ? "site" : jobSource(job)}</a>}
           </div>
           <div className="row tight">
+          {job.contact_email && <div className="alert good">Application contact: <a href={`mailto:${job.contact_email}`} className="link">{job.contact_email}</a>{job.contact_phone && ` · ${job.contact_phone}`}</div>}
             <span className="small faint">Status:</span>
             {(["discovered", "interested", "ignored"] as JobStatus[]).map((s) => (
               <button key={s} className={`btn sm ${job.status === s ? "" : "ghost"}`} aria-pressed={job.status === s} onClick={() => setStatus(s)}>{jobStatusMeta[s].label}</button>

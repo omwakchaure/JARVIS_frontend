@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { api, type FeedInfo, type Job, type SavedSearch, type SearchOutcome } from "@/lib/api";
-import { externalSearchLinks, jobSource, timeAgo } from "@/lib/format";
+import { api, type Job, type RankedJob, type SavedSearch, type SearchOutcome } from "@/lib/api";
+import { externalSearchLinks, jobSource, scoreTone, timeAgo } from "@/lib/format";
 import { useAsync, useCountUp, useLocalStorage } from "@/lib/hooks";
 import { Icon } from "@/components/ui/Icon";
 import { ConfirmModal } from "@/components/ui/Overlay";
@@ -24,13 +24,14 @@ export default function SearchPage() {
 function JobSearch() {
   const toast = useToast();
   const params = useSearchParams();
-  const [form, setForm] = useLocalStorage<Form>("jarvis.lastSearch", { keywords: "", location: "", remote: false });
-  const [picked, setPicked] = useLocalStorage<string[]>("jarvis.feeds", []);
+  const [form, setForm] = useLocalStorage<Form>("jarvis.lastSearch", { keywords: "", location: "India", remote: false });
   const sources = useAsync(() => api.sources().then((r) => r.data.feeds));
   const saved = useAsync(() => api.savedSearches().then((r) => r.data).catch(() => [] as SavedSearch[]));
+  const resumes = useAsync(() => api.resumes().then((r) => r.data).catch(() => []));
   const [running, setRunning] = useState<string[] | null>(null); // feed IDs being searched
   const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [found, setFound] = useState<(Job | RankedJob)[]>([]); // everything the search returned, best fit first
+  const [showAll, setShowAll] = useState(false);
   const [viaFilter, setViaFilter] = useState("");
   const [deleting, setDeleting] = useState<SavedSearch | null>(null);
   const kwRef = useRef<HTMLInputElement>(null);
@@ -45,21 +46,25 @@ function JobSearch() {
 
   const feeds = sources.data ?? [];
   const enabled = feeds.filter((f) => f.enabled);
-  // Nothing picked yet = every enabled feed.
-  const selected = picked.length ? enabled.filter((f) => picked.includes(f.id)).map((f) => f.id) : enabled.map((f) => f.id);
+  const selected = enabled.map((f) => f.id);
   const links = useMemo(() => externalSearchLinks(form.keywords || "software engineer", form.location, form.remote), [form]);
 
-  function toggleFeed(f: FeedInfo) {
-    if (!f.enabled) return;
-    const next = selected.includes(f.id) ? selected.filter((x) => x !== f.id) : [...selected, f.id];
-    setPicked(next.length === enabled.length ? [] : next);
-  }
-
   async function run(fn: () => Promise<{ data: { outcome: SearchOutcome; jobs: Job[] } }>, feedIds: string[]) {
-    setRunning(feedIds); setOutcome(null); setJobs([]); setViaFilter("");
+    setRunning(feedIds); setOutcome(null); setFound([]); setShowAll(false); setViaFilter("");
     try {
       const { data } = await fn();
-      setOutcome(data.outcome); setJobs(data.jobs);
+      setOutcome(data.outcome);
+      setRunning(null); // the sources are done; ranking follows
+      const preferredResume = resumes.data?.find((r) => r.is_active) ?? resumes.data?.[0];
+      if (preferredResume) {
+        const { data: qualified } = await api.resumeMatches(preferredResume.id, 1000);
+        const ranked = new Map<number, Job | RankedJob>(qualified.map((job) => [job.id, job]));
+        setFound(data.jobs.map((job): Job | RankedJob => ranked.get(job.id) ?? job)
+          .sort((a, b) => ("score" in b ? b.score : 0) - ("score" in a ? a.score : 0)));
+      } else {
+        setFound(data.jobs);
+        setShowAll(true); // nothing to rank against
+      }
       const o = data.outcome;
       if (o.new_jobs > 0) {
         toast.success(`${o.new_jobs} new job${o.new_jobs === 1 ? "" : "s"} found`, `${o.jobs_found} matches across ${o.results.filter((r) => !r.error).length} sources`);
@@ -74,14 +79,13 @@ function JobSearch() {
   function submit(e?: React.FormEvent) {
     e?.preventDefault();
     if (!form.keywords.trim()) { kwRef.current?.focus(); toast.info("What role are you looking for?", "Type a few keywords, e.g. “react developer”."); return; }
-    if (!selected.length) { toast.info("Pick at least one source"); return; }
-    void run(() => api.search({ keywords: form.keywords, location: form.location, remote_only: form.remote, sources: picked.length ? selected : [] }), selected);
+    void run(() => api.search({ keywords: form.keywords, location: form.location.trim() || "India", remote_only: form.remote, sources: [] }), selected);
   }
 
   async function saveSearch() {
     if (!form.keywords.trim()) return;
     try {
-      const { data } = await api.createSavedSearch({ keywords: form.keywords, location: form.location, remote_only: form.remote, sources: picked.length ? selected : [] });
+      const { data } = await api.createSavedSearch({ keywords: form.keywords, location: form.location.trim() || "India", remote_only: form.remote, sources: [] });
       saved.setData((l) => [...(l ?? []), data]);
       toast.success("Search saved", "It runs with “Scan everything” and on the auto-scan timer.");
     } catch (e) { toast.error("Couldn't save", errMsg(e)); }
@@ -102,11 +106,13 @@ function JobSearch() {
 
   async function shortlist(j: Job) {
     const next = j.status === "interested" ? "discovered" : "interested";
-    setJobs((l) => l.map((x) => (x.id === j.id ? { ...x, status: next } : x)));
+    setFound((l) => l.map((x) => (x.id === j.id ? { ...x, status: next } : x)));
     try { await api.updateJob(j.id, next); }
-    catch (e) { setJobs((l) => l.map((x) => (x.id === j.id ? j : x))); toast.error("Couldn't update", errMsg(e)); }
+    catch (e) { setFound((l) => l.map((x) => (x.id === j.id ? j : x))); toast.error("Couldn't update", errMsg(e)); }
   }
 
+  const fits = useMemo(() => found.filter((j) => "score" in j), [found]);
+  const jobs = showAll ? found : fits;
   const vias = useMemo(() => {
     const m = new Map<string, number>();
     jobs.forEach((j) => m.set(jobSource(j), (m.get(jobSource(j)) ?? 0) + 1));
@@ -120,6 +126,11 @@ function JobSearch() {
       <PageHeader eyebrow="Workspace" title="Find jobs everywhere"
         subtitle="One search across free job APIs — remote boards, aggregators and (with a free key) LinkedIn, Naukri & Indeed listings via Google Jobs. Results land in Discover, de-duplicated and ready to rank against your resume." />
 
+      <nav className="row" aria-label="Job search sources">
+        <Link className="btn primary" href="/search"><Icon name="radar" size={15} /> Find jobs</Link>
+        <Link className="btn" href="/search/jsearch"><Icon name="globe" size={15} /> JSearch jobs</Link>
+      </nav>
+
       <section className="hero fade-in">
         <form onSubmit={submit} className="stack" style={{ gap: 14 }}>
           <div className="search-grid">
@@ -131,11 +142,11 @@ function JobSearch() {
             </div>
             <div className="input-wrap">
               <Icon name="mapPin" size={16} />
-              <input className="input input-lg" placeholder="Location (optional) — India, Pune…" value={form.location}
+              <input className="input input-lg" placeholder="India, Pune, Bengaluru…" value={form.location}
                 onChange={(e) => setForm({ ...form, location: e.target.value })} aria-label="Location" maxLength={80} />
             </div>
-            <button className="btn primary btn-lg" disabled={!!running || !sources.data}>
-              {running ? <Spinner /> : <Icon name="radar" size={17} />} {running ? "Searching…" : `Search ${selected.length || ""} source${selected.length === 1 ? "" : "s"}`}
+            <button className="btn primary btn-lg" disabled={!!running || !sources.data || resumes.loading}>
+              {running ? <Spinner /> : <Icon name="radar" size={17} />} {running ? "Searching…" : `Search ${selected.length} feeds`}
             </button>
           </div>
           <div className="row between">
@@ -159,35 +170,13 @@ function JobSearch() {
       </section>
 
       <section className="card">
-        <div className="card-head">
-          <div><h2>Sources</h2><div className="card-sub">Click to include or exclude. Locked sources need a free API key — add it in <Link href="/settings#feeds" className="link">Settings</Link>.</div></div>
-          {picked.length > 0 && <button className="btn ghost sm" onClick={() => setPicked([])}>Select all</button>}
+        <div className="row" style={{ alignItems: "flex-start" }}>
+          <Icon name="building" size={18} />
+          <div>
+            <h2>Greenhouse company boards</h2>
+            <p className="card-sub">Greenhouse has no universal keyword search. Add companies on the <Link href="/companies" className="link">Company watchlist</Link>, then scan their public boards to import current openings. This keyword search continues to use the available job feeds.</p>
+          </div>
         </div>
-        {sources.loading ? <div className="grid grid-auto">{[0, 1, 2, 3].map((i) => <Skeleton key={i} h={70} />)}</div> :
-          sources.error ? <div className="alert bad"><Icon name="alert" /><div>{sources.error.message}</div></div> : (
-            <div className="source-grid">
-              {feeds.map((f) => {
-                const on = f.enabled && selected.includes(f.id);
-                const res = outcome?.results.find((r) => r.source === f.id);
-                const busy = running?.includes(f.id);
-                return (
-                  <button key={f.id} type="button" className={`source ${on ? "on" : ""} ${f.enabled ? "" : "locked"}`} onClick={() => toggleFeed(f)}
-                    aria-pressed={on} title={f.enabled ? f.coverage : `Needs ${f.key_env?.join(" + ")} in backend/.env`}>
-                    <div className="row between" style={{ flexWrap: "nowrap" }}>
-                      <b className="truncate">{f.label}</b>
-                      {busy ? <Spinner /> : !f.enabled ? <span className="badge">🔒 key</span> : on ? <Icon name="check" size={15} /> : null}
-                    </div>
-                    <div className="tiny faint truncate">{f.coverage}</div>
-                    <div className="tiny" style={{ marginTop: 4 }}>
-                      {res ? (res.error ? <span style={{ color: "var(--bad)" }}>{res.needs_key ? "Needs key" : res.error}</span> :
-                        <span><b style={{ color: "var(--good)" }}>{res.found}</b> found · {res.new} new{res.duplicates ? ` · ${res.duplicates} dupes` : ""} <span className="faint">· {(res.ms / 1000).toFixed(1)}s</span></span>) :
-                        <span className="faint">{f.free}</span>}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
       </section>
 
       {(running || outcome) && <ResultsSummary outcome={outcome} running={!!running} />}
@@ -195,8 +184,9 @@ function JobSearch() {
       {outcome && (
         <section className="card fade-in">
           <div className="card-head">
-            <div><h2>Results</h2><div className="card-sub">{outcome.label} · saved to Discover, newest first</div></div>
+            <div><h2>Results</h2><div className="card-sub">{outcome.label} · {showAll ? "everything found" : `${fits.length} of ${found.length} fit your resume`}</div></div>
             <div className="row tight">
+              {resumes.data?.length ? <label className="switch"><input type="checkbox" checked={showAll} onChange={(e) => { setShowAll(e.target.checked); setViaFilter(""); }} /> Show all {found.length}</label> : null}
               {!outcome.search_id && !alreadySaved && <button className="btn sm" onClick={saveSearch}><Icon name="star" size={14} /> Save search</button>}
               <Link className="btn sm" href="/jobs"><Icon name="briefcase" size={14} /> Open in Discover</Link>
             </div>
@@ -207,7 +197,7 @@ function JobSearch() {
               {vias.map(([v, n]) => <button key={v} aria-pressed={viaFilter === v} onClick={() => setViaFilter(v)}>{v}<span className="n">{n}</span></button>)}
             </div>
           )}
-          {!shown.length ? <EmptyState icon="search" title="No matching jobs">Try broader keywords, remove the location, or unlock more sources with a free key.</EmptyState> : (
+          {!shown.length ? <EmptyState icon="search" title="No matching jobs">{found.length ? `${found.length} Indian jobs came back, but none fit your skills and experience. Turn on “Show all” to see them.` : "Nothing in India for these words right now. Try one skill, such as “react”."}</EmptyState> : (
             <div className="list">
               {shown.map((j) => (
                 <div key={j.id} className="list-item">
@@ -221,6 +211,7 @@ function JobSearch() {
                       <span><Icon name="clock" size={12} /> {timeAgo(j.posted_at ?? j.created_at)}</span>
                     </div>
                   </div>
+                  {"score" in j && <span className={`badge ${scoreTone(j.score)}`} title={j.verdict}>{j.score}%</span>}
                   <span className="badge accent" title="Source">{jobSource(j)}</span>
                   {j.source_url && <a className="btn sm ghost icon" href={j.source_url} target="_blank" rel="noreferrer" aria-label="Open original posting"><Icon name="external" size={15} /></a>}
                   <button className="btn sm ghost icon" aria-label={j.status === "interested" ? "Remove from shortlist" : "Shortlist"} onClick={() => shortlist(j)}

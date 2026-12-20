@@ -133,10 +133,15 @@ function AppModal({ app, onClose, onMove, onSaved, onDeleted }: {
       <div className="stack" style={{ gap: 14 }}>
         <div className="row tight">
           <span className="muted">{app.company_name}{app.location && ` · ${app.location}`}</span>
+          {app.company_address && <span className="tiny faint">Address: {app.company_address}</span>}
+          {app.contact_email && <a className="btn sm ghost" href={`mailto:${app.contact_email}`}>{app.contact_email}</a>}
+          {app.contact_phone && <a className="btn sm ghost" href={`tel:${app.contact_phone}`}>{app.contact_phone}</a>}
           {app.job_url && <a href={app.job_url} target="_blank" rel="noreferrer" className="btn sm ghost"><Icon name="external" size={13} /> Posting</a>}
           <Link href={`/jobs?open=${app.job_id}`} className="btn sm ghost">Job details</Link>
         </div>
         <div className="field">
+        <div className="tiny faint">Application email: {app.email_sent_at ? `sent ${timeAgo(app.email_sent_at)}` : "not sent"} (email provider not connected)</div>
+        {app.job_description && <details><summary className="label">Saved job description</summary><div className="pre mt-s">{app.job_description}</div></details>}
           <span className="label">Stage</span>
           <div className="segmented">{columns.map((c) => <button key={c} aria-pressed={app.status === c} onClick={() => onMove(c)}>{appStatusMeta[c].emoji} {appStatusMeta[c].label}</button>)}</div>
         </div>

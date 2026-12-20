@@ -11,14 +11,15 @@ export type Company = {
 export type JobStatus = "discovered" | "interested" | "applied" | "ignored" | "archived";
 export type Job = {
   id: number; company_id: number | null; title: string; company_name: string; location: string; employment_type: string;
-  source_name: string; source_url: string; via: string; salary: string; is_remote: boolean; status: JobStatus; posted_at: string | null; description?: string;
+  source_name: string; source_url: string; via: string; salary: string; contact_email: string; contact_phone: string; is_remote: boolean; status: JobStatus; posted_at: string | null; description?: string;
   has_application: boolean; created_at: string;
 };
-export type RankedJob = Job & { score: number; matched_skills: string[]; missing_skills: string[] };
+export type MatchSummary = { considered: number; hidden: Record<string, number>; years: number };
+export type RankedJob = Job & { score: number; skill_match_score: number; verdict: string; reasons: string[]; concerns: string[]; matched_skills: string[]; missing_skills: string[] };
 export type AppStatus = "saved" | "applied" | "interviewing" | "offer" | "rejected" | "withdrawn";
 export type Application = {
   id: number; job_id: number; job_title: string; company_name: string; job_url: string; location: string;
-  resume_id: number | null; resume_name: string | null; status: AppStatus; notes: string; applied_at: string | null;
+  company_address: string; contact_email: string; contact_phone: string; job_description: string; email_sent_at: string | null; resume_id: number | null; resume_name: string | null; status: AppStatus; notes: string; applied_at: string | null;
   created_at: string; updated_at: string;
 };
 export type ScorePart = { key: string; label: string; score: number; max: number; detail: string };
@@ -60,7 +61,12 @@ export type FeedInfo = {
 };
 export type FeedResult = { source: string; label: string; found: number; new: number; duplicates: number; error?: string; needs_key?: boolean; ms: number };
 export type SearchOutcome = { search_id?: number; label: string; results: FeedResult[]; jobs_found: number; new_jobs: number; run_id: number };
-export type SearchQuery = { keywords: string; location?: string; remote_only?: boolean; sources?: string[] };
+export type SearchQuery = {
+  keywords: string; location?: string; remote_only?: boolean; sources?: string[];
+  date_posted?: "all" | "today" | "3days" | "week" | "month";
+  job_requirements?: string;
+  num_pages?: number;
+};
 export type SavedSearch = {
   id: number; name: string; keywords: string; location: string; remote_only: boolean; sources: string[]; auto_run: boolean;
   last_run_at: string | null; last_found: number; last_new: number; created_at: string;
@@ -154,7 +160,10 @@ export const api = {
   reanalyze: (id: number) => request<Data<Resume>>(`/resumes/${id}/reanalyze`, json("POST")),
   matchResume: (id: number, body: { job_id?: number; description?: string }) =>
     request<Data<{ match: Match; job: Job | null }>>(`/resumes/${id}/match`, json("POST", body)),
-  resumeMatches: (id: number, limit = 20) => request<Data<RankedJob[]>>(`/resumes/${id}/matches?limit=${limit}`),
+  resumeMatches: (id: number, limit = 100, strict = false) =>
+    request<Data<RankedJob[]> & { summary: MatchSummary }>(`/resumes/${id}/matches?limit=${limit}${strict ? "&strict=1" : ""}`),
+  findJobsForResume: (id: number) =>
+    request<Data<{ queries: string[]; jobs_found: number; new_jobs: number; problems: Record<string, string> }>>(`/resumes/${id}/find-jobs`, json("POST", {})),
   aiReview: (id: number, body: { job_id?: number; description?: string } = {}) =>
     request<Data<{ review: string; model: string }>>(`/resumes/${id}/ai-review`, json("POST", body)),
   coverLetter: (id: number, body: { job_id?: number; description?: string }) =>

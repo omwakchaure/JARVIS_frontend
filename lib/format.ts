@@ -51,11 +51,10 @@ export const jobStatusMeta: Record<JobStatus, { label: string; tone: string }> =
 };
 
 export const providerLabel: Record<string, string> = {
-  greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", ashby: "Ashby", smartrecruiters: "SmartRecruiters",
-  workable: "Workable", recruitee: "Recruitee", breezy: "Breezy HR",
+  greenhouse: "Greenhouse",
 };
 
-export const supportedBoards = "Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee or Breezy";
+export const supportedBoards = "Greenhouse";
 
 /** "LinkedIn", "Remotive", "Greenhouse", "Added by you"… — where a job came from. */
 export function jobSource(job: Pick<Job, "source_name" | "via">): string {
@@ -101,6 +100,13 @@ export const categoryLabel: Record<string, string> = {
   data_ml: "Data & ML", mobile: "Mobile", testing: "Testing", tools: "Tools", soft_skills: "Soft skills",
 };
 
+/** Why best-fit hid a job, in the order worth reading. */
+export const hiddenReasonLabel: Record<string, string> = {
+  location: "not in India", role: "not developer roles", experience: "need more experience", seniority: "senior roles",
+  weak: "weak skill match", salary: "under 4 LPA", campus: "campus-only", stale: "over 6 months old", duplicate: "duplicates",
+  unconfirmed: "salary, experience or email not confirmed",
+};
+
 export function scoreTone(score: number): "good" | "warn" | "bad" {
   if (score >= 70) return "good";
   if (score >= 45) return "warn";
@@ -111,11 +117,5 @@ export function scoreTone(score: number): "good" | "warn" | "bad" {
 export function detectProvider(url: string): string {
   const u = url.toLowerCase();
   if (u.includes("greenhouse.io")) return "greenhouse";
-  if (u.includes("lever.co")) return u.includes(".eu.") ? "lever-eu" : "lever";
-  if (u.includes("ashbyhq.com")) return "ashby";
-  if (u.includes("smartrecruiters.com")) return "smartrecruiters";
-  if (u.includes("workable.com")) return "workable";
-  if (u.includes(".recruitee.com")) return "recruitee";
-  if (u.includes(".breezy.hr")) return "breezy";
   return "";
 }
