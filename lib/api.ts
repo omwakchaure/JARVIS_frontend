@@ -67,6 +67,11 @@ export type SearchQuery = {
   job_requirements?: string;
   num_pages?: number;
 };
+export type JSearchDailyMatch = Job & {
+  best_score: number;
+  matched_resumes: { resume_id: number; name: string; score: number }[];
+};
+export type JSearchDaily = { date: string; run_at: string | null; jobs: JSearchDailyMatch[] };
 export type SavedSearch = {
   id: number; name: string; keywords: string; location: string; remote_only: boolean; sources: string[]; auto_run: boolean;
   last_run_at: string | null; last_found: number; last_new: number; created_at: string;
@@ -126,6 +131,7 @@ export const api = {
   scanCompany: (id: number) => request<Data<ScanResult>>(`/companies/${id}/scan`, json("POST")),
   scanAll: () => request<Data<ScanAllResult>>("/scan", json("POST")),
   sources: () => request<Data<{ feeds: FeedInfo[]; boards: string[] }>>("/sources"),
+  jsearchDaily: (source: "jsearch" | "himalayas") => request<Data<JSearchDaily>>(`/jsearch/daily?source=${source}`),
   search: (body: SearchQuery) => request<Data<{ outcome: SearchOutcome; jobs: Job[] }>>("/search", json("POST", body)),
   savedSearches: () => request<Data<SavedSearch[]>>("/searches"),
   createSavedSearch: (body: SearchQuery & { name?: string; auto_run?: boolean }) => request<Data<SavedSearch>>("/searches", json("POST", body)),
